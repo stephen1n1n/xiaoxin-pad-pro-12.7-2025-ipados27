@@ -17,9 +17,7 @@ env:
   UNIXNU_DEVICE: ${{ github.workspace }}/device
   DEFCONFIG: bootstrap_defconfig
   FRAMEWORK_REVISION: 5dc00d201496a1e7a72d1f5db23f041eb94ace1c
-  OS_VOLUME_UUID: 2F8E6EED-68D5-4261-B8A3-12571BAA2DD4
-  SYSTEMOS_VOLUME_UUID: F914C62A-AD00-47C6-8281-5746291C339A
-  DATA_VOLUME_UUID: 77CF13A5-8F25-462A-B2A3-B5A95F2B01C5
+  V20AT_PROFILE: scripts/v20at/profiles/m2-d328d351.json
 
 defaults:
   run:
@@ -27,7 +25,7 @@ defaults:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - name: Check out device sources
@@ -68,7 +66,6 @@ jobs:
             echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
           fi
           echo "OPENSSL=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
-          echo "LLVM_BIN=$(brew --prefix llvm)/bin" >> "$GITHUB_ENV"
           if [ -n "${KERNEL_CACHE_KEY:-}" ]; then
             echo "HAS_CACHE_KEY=true" >> "$GITHUB_ENV"
           else
@@ -134,61 +131,103 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./unixnu build kernel
 
-      - name: Build v20at BOE iPadOS 27 kernel (DMCA-clean placeholders)
-        id: v20at
+      - name: Build v20at BOE kernel with DMCA-clean firmware placeholders
+        id: v20at-kernel
+        working-directory: framework
         env:
           WORK: ${{ steps.prepare.outputs.work }}
         run: |
-          mkdir -p "$RUNNER_TEMP/v20at-out" "$RUNNER_TEMP/public-logs"
-          python3 -u device/scripts/v20at/build_v20at_boe_kernel.py \
-            --framework "$GITHUB_WORKSPACE/framework" \
-            --device "$GITHUB_WORKSPACE/device" \
-            --work "$WORK" \
-            --out "$RUNNER_TEMP/v20at-out" \
-            --os-uuid "$OS_VOLUME_UUID" \
-            --systemos-uuid "$SYSTEMOS_VOLUME_UUID" \
-            --data-uuid "$DATA_VOLUME_UUID" \
-            --panel boe 2>&1 | tee "$RUNNER_TEMP/public-logs/v20at-boe-build.log"
+          python3 "$UNIXNU_DEVICE/scripts/v20at/build_v20at_boe_kernel.py" --unixnu-root . --work "$WORK"
 
-      - name: Encrypt v20at BOE kernel for operator
-        if: steps.v20at.outcome == 'success'
+      - name: Export compile-record manifest (metadata only)
+        if: steps.v20at-kernel.outcome == 'success'
+        env:
+          WORK: ${{ steps.prepare.outputs.work }}
         run: |
-          python3 device/ci/seal-build.py "$RUNNER_TEMP/v20at-out/kernel" "$RUNNER_TEMP/sealed" device/ci/recipient.pem
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          work = Path(os.environ['WORK'])
+          obj_dir = work / 'tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
+          records = sorted(str(p.relative_to(obj_dir)) for p in obj_dir.rglob('*.json')) if obj_dir.is_dir() else []
+          kpath = work / 'kernel/kernel.macho'
+          out = Path(os.environ['RUNNER_TEMP']) / 'kernel-manifest.json'
+          out.write_text(json.dumps({
+              'kernel_bytes': kpath.stat().st_size if kpath.is_file() else 0,
+              'kernel_sha256': hashlib.sha256(kpath.read_bytes()).hexdigest() if kpath.is_file() else '',
+              'compile_record_count': len(records),
+              'compile_records': records,
+              'xcode': subprocess.check_output(['xcodebuild', '-version'], text=True).strip(),
+          }, indent=2) + '\n')
+          PY
 
-      - name: Upload recipient-encrypted v20at BOE kernel
-        if: steps.v20at.outcome == 'success'
+      - name: Encrypt v20at kernel for operator
+        if: steps.v20at-kernel.outcome == 'success'
+        env:
+          WORK: ${{ steps.prepare.outputs.work }}
+        run: |
+          python3 device/ci/seal-build.py "$WORK/kernel" "$RUNNER_TEMP/sealed" device/ci/recipient.pem
+
+      - name: Upload recipient-encrypted kernel
+        if: steps.v20at-kernel.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: kernel-v20at-boe-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/sealed/kernel.tar.gz.cms
             ${{ runner.temp }}/sealed/manifest.json
-            ${{ runner.temp }}/v20at-out/kernel/build-summary.json
+            ${{ runner.temp }}/kernel-manifest.json
           if-no-files-found: error
           retention-days: 7
 
-      - name: Collect text logs
-        if: always()
+      - name: Encrypt the kernel cache
+        id: kernel-cache-pack
+        if: env.HAS_CACHE_KEY == 'true' && steps.v20at-kernel.outcome == 'success' && steps.kernel-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        working-directory: framework
+        env:
+          KERNEL_CACHE_KEY: ${{ secrets.KERNEL_CACHE_KEY }}
+          WORK: ${{ steps.prepare.outputs.work }}
         run: |
-          mkdir -p "$RUNNER_TEMP/public-logs"
-          for f in "$RUNNER_TEMP/v20at-out/tmp-v20at-boe/link.log" \
-                   "$RUNNER_TEMP/v20at-out/tmp-v20at-boe/prelink-pass1.log" \
-                   "$RUNNER_TEMP/v20at-out/tmp-v20at-boe/prelink.log"; do
-            [ -f "$f" ] && cp "$f" "$RUNNER_TEMP/public-logs/" || true
-          done
+          if [ -d "$WORK/tree/build/xnu/fileset-reference" ]; then
+            find "$WORK/tree/build/xnu/fileset-reference" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+          fi
+          rel="${WORK#"$PWD"/}"
+          bash ../device/ci/cache-crypt.sh pack "$RUNNER_TEMP/kcache" . \
+            "$rel/xnu-inputs.json" "$rel/tree/.cache/xnu-work" "$rel/tree/.cache/fakeroot" \
+            "$rel/tree/build/xnu/ios-obj" "$rel/tree/build/xnu/fileset-reference" out/ipsw
+
+      - name: Save the encrypted kernel cache
+        if: env.HAS_CACHE_KEY == 'true' && steps.kernel-cache-pack.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/kcache
+          key: ${{ steps.kernel-cache-key.outputs.cache-key }}
+
+      - name: Collect text logs
+        id: logs
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          WORK: ${{ steps.prepare.outputs.work }}
+        run: |
           python3 - <<'PY'
           import os, re
           from pathlib import Path
           dst = Path(os.environ['RUNNER_TEMP']) / 'public-logs'
-          for src in dst.glob('*.log'):
-              text = src.read_text('utf-8', 'replace')
+          dst.mkdir(exist_ok=True)
+          for src in (Path(os.environ['WORK']) / 'logs').glob('*.log'):
+              raw = src.read_bytes()
+              if b'\0' in raw:
+                  continue
+              text = raw.decode('utf-8', 'replace')
               text = re.sub(r'https?://[^\s"\']*[?&](?:token|sig|signature|key|X-Amz-Signature)=[^\s"\']*',
                             '***', text, flags=re.I)
-              src.write_text(text)
+              (dst / src.name).write_text(text)
           PY
 
       - name: Upload text logs
-        if: always()
+        if: always() && steps.logs.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: kernel-v20at-boe-logs-${{ github.run_id }}-${{ github.run_attempt }}
@@ -198,4 +237,4 @@ jobs:
 
       - name: Clean plaintext inputs
         if: always()
-        run: rm -rf framework/out "$RUNNER_TEMP/v20at-out" "$RUNNER_TEMP/sealed" "$RUNNER_TEMP/kcache"
+        run: rm -rf framework/out "$RUNNER_TEMP/sealed" "$RUNNER_TEMP/kcache"
