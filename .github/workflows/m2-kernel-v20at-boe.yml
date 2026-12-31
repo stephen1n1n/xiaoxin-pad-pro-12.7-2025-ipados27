@@ -85,6 +85,13 @@ jobs:
           rm -f "$RUNNER_TEMP/$LLVM_TOP.tar.xz"
           "$LLVM_DIR/bin/llvm-objdump" --version | head -n 3
           echo "LLVM_BIN=$LLVM_DIR/bin" >> "$GITHUB_ENV"
+          # Compat: pinned scripts may hardcode Homebrew LLVM prefixes; point them at LLVM19
+          for LLVM_PREFIX in /opt/homebrew/opt /usr/local/opt; do
+            if [ ! -e "$LLVM_PREFIX/llvm" ]; then
+              sudo mkdir -p "$LLVM_PREFIX"
+              sudo ln -s "$LLVM_DIR" "$LLVM_PREFIX/llvm"
+            fi
+          done
           if [ -n "${KERNEL_CACHE_KEY:-}" ]; then
             echo "HAS_CACHE_KEY=true" >> "$GITHUB_ENV"
           else
