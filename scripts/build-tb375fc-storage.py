@@ -8,6 +8,7 @@ its source-corecrypto adapter authenticate immutable firmware policy handoff.
 """
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -54,7 +55,14 @@ anchor_source.write_text('#include <stdint.h>\nconst uint8_t verified_root_key[]
 includes = ['-I', str(OUT / 'headers/include'), '-I', str(kit),
     '-I', str(verified_root / 'include'), '-I', str(ROOT / 'drivers/RamBlock'),
     '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-DNATIVE_VERIFIED_POLICY_HANDOFF=1']
-objcopy = shutil.which('llvm-objcopy') or '/opt/homebrew/opt/llvm/bin/llvm-objcopy'
+objcopy = next((p for p in (
+    os.environ.get('LLVM_OBJCOPY'),
+    str(Path(os.environ['LLVM_BIN']) / 'llvm-objcopy') if os.environ.get('LLVM_BIN') else None,
+    shutil.which('llvm-objcopy'),
+    '/opt/homebrew/opt/llvm/bin/llvm-objcopy',
+    '/usr/local/opt/llvm/bin/llvm-objcopy') if p and Path(p).is_file()), None)
+if not objcopy:
+    raise SystemExit('llvm-objcopy not found; set LLVM_BIN or LLVM_OBJCOPY')
 objects = []
 ram = ROOT / 'drivers/RamBlock/NativeRamBlock.cpp'
 for path in [base, kit / 'Tb375fcUfs.cpp', ram, kit / 'SourceRootPolicies.cpp',
