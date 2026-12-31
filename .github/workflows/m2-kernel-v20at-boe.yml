@@ -63,7 +63,7 @@ jobs:
           if [ -d /Applications/Xcode_26.6.app ]; then
             XCODE_APP=/Applications/Xcode_26.6.app
           else
-            XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+            XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
             [ -n "$XCODE_APP" ] || XCODE_APP=/Applications/Xcode.app
           fi
           echo "Selected Xcode: $XCODE_APP"
