@@ -24,7 +24,7 @@ defaults:
 
 jobs:
   seed:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - name: Check out device sources
