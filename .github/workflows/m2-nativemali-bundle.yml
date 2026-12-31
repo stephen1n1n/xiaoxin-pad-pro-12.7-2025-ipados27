@@ -68,10 +68,18 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
           export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
           xcodebuild -version
-          brew install llvm meson ninja pkg-config openssl@3 bison flex glslang
+          brew install meson ninja pkg-config openssl@3 bison flex glslang
           python3 -m pip install --break-system-packages mako pyyaml packaging
           echo "OPENSSL=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
-          echo "LLVM_OBJCOPY=$(brew --prefix llvm)/bin/llvm-objcopy" >> "$GITHUB_ENV"
+          ARCH=$(uname -m)
+          if [ "$ARCH" = "arm64" ]; then LLVM_TOP=LLVM-19.1.7-macOS-ARM64; else LLVM_TOP=LLVM-19.1.7-macOS-X64; fi
+          LLVM_DIR="$RUNNER_TEMP/llvm19"
+          mkdir -p "$LLVM_DIR"
+          curl -fL --retry 3 --connect-timeout 30 -o "$RUNNER_TEMP/$LLVM_TOP.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/$LLVM_TOP.tar.xz"
+          tar -xJf "$RUNNER_TEMP/$LLVM_TOP.tar.xz" -C "$LLVM_DIR" --strip-components=1 "$LLVM_TOP/bin/*"
+          rm -f "$RUNNER_TEMP/$LLVM_TOP.tar.xz"
+          "$LLVM_DIR/bin/llvm-objdump" --version | head -n 3
+          echo "LLVM_OBJCOPY=$LLVM_DIR/bin/llvm-objcopy" >> "$GITHUB_ENV"
           echo "SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)" >> "$GITHUB_ENV"
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain nightly --component rust-src
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
