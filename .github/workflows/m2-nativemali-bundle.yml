@@ -3,6 +3,13 @@ name: M2 NativeMali Bundle (iOS 27 arm64e)
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: Hosted runner label
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-26
+        default: macos-26-intel
       mesa_ref:
         description: Mesa git commit or tag (author reference 85fda3b36405bcaea8bffc64aa4f2651dc90770d)
         default: "85fda3b36405bcaea8bffc64aa4f2651dc90770d"
@@ -22,8 +29,8 @@ defaults:
 
 jobs:
   bundle:
-    runs-on: macos-26-intel
-    timeout-minutes: 60
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
     steps:
       - name: Check out device sources
         uses: actions/checkout@v4
