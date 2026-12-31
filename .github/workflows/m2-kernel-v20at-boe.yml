@@ -70,13 +70,21 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
           export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
           xcodebuild -version
-          brew install llvm lld mtools dtc openssl@3 zstd
+          brew install mtools dtc openssl@3 zstd
           if ! command -v unifdef >/dev/null; then
             brew install unifdef
             echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
           fi
           echo "OPENSSL=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
-          echo "LLVM_BIN=$(brew --prefix llvm)/bin" >> "$GITHUB_ENV"
+          ARCH=$(uname -m)
+          if [ "$ARCH" = "arm64" ]; then LLVM_TOP=LLVM-19.1.7-macOS-ARM64; else LLVM_TOP=LLVM-19.1.7-macOS-X64; fi
+          LLVM_DIR="$RUNNER_TEMP/llvm19"
+          mkdir -p "$LLVM_DIR"
+          curl -fL --retry 3 --connect-timeout 30 -o "$RUNNER_TEMP/$LLVM_TOP.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/$LLVM_TOP.tar.xz"
+          tar -xJf "$RUNNER_TEMP/$LLVM_TOP.tar.xz" -C "$LLVM_DIR" --strip-components=1 "$LLVM_TOP/bin/*"
+          rm -f "$RUNNER_TEMP/$LLVM_TOP.tar.xz"
+          "$LLVM_DIR/bin/llvm-objdump" --version | head -n 3
+          echo "LLVM_BIN=$LLVM_DIR/bin" >> "$GITHUB_ENV"
           if [ -n "${KERNEL_CACHE_KEY:-}" ]; then
             echo "HAS_CACHE_KEY=true" >> "$GITHUB_ENV"
           else
