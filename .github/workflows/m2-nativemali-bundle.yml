@@ -75,9 +75,30 @@ jobs:
           if [ "$ARCH" = "arm64" ]; then LLVM_TOP=LLVM-19.1.7-macOS-ARM64; else LLVM_TOP=LLVM-19.1.7-macOS-X64; fi
           LLVM_DIR="$RUNNER_TEMP/llvm19"
           mkdir -p "$LLVM_DIR"
-          curl -fL --retry 3 --connect-timeout 30 -o "$RUNNER_TEMP/$LLVM_TOP.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/$LLVM_TOP.tar.xz"
-          tar -xJf "$RUNNER_TEMP/$LLVM_TOP.tar.xz" -C "$LLVM_DIR" --strip-components=1 "$LLVM_TOP/bin/*"
-          rm -f "$RUNNER_TEMP/$LLVM_TOP.tar.xz"
+          LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/$LLVM_TOP.tar.xz"
+          LLVM_TAR="$RUNNER_TEMP/$LLVM_TOP.tar.xz"
+          LLVM_OK=false
+          for LLVM_TRY in 1 2 3; do
+            if curl -fL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 1800 -o "$LLVM_TAR" "$LLVM_URL"; then
+              LLVM_OK=true
+              break
+            fi
+            echo "::warning::LLVM package download attempt $LLVM_TRY failed; retrying in 20s"
+            sleep 20
+          done
+          if [ "$LLVM_OK" = true ]; then
+            tar -xJf "$LLVM_TAR" -C "$LLVM_DIR" --strip-components=1 "$LLVM_TOP/bin/*"
+            rm -f "$LLVM_TAR"
+          fi
+          if [ ! -x "$LLVM_DIR/bin/llvm-objcopy" ]; then
+            echo "Prebuilt LLVM unavailable; falling back to Xcode toolchain binutils"
+            mkdir -p "$LLVM_DIR/bin"
+            for LLVM_TOOL in llvm-objcopy llvm-objdump llvm-nm llvm-ar llvm-strip llvm-readobj; do
+              LLVM_REAL=$(xcrun -f $LLVM_TOOL 2>/dev/null || true)
+              if [ -n "$LLVM_REAL" ]; then ln -sf "$LLVM_REAL" "$LLVM_DIR/bin/$LLVM_TOOL"; fi
+            done
+          fi
+          test -x "$LLVM_DIR/bin/llvm-objcopy"
           "$LLVM_DIR/bin/llvm-objdump" --version | head -n 3
           echo "LLVM_OBJCOPY=$LLVM_DIR/bin/llvm-objcopy" >> "$GITHUB_ENV"
           echo "LLVM_BIN=$LLVM_DIR/bin" >> "$GITHUB_ENV"
