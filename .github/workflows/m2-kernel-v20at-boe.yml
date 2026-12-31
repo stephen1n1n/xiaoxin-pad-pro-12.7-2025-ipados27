@@ -70,7 +70,13 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
           export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
           xcodebuild -version
-          brew install mtools dtc openssl@3 zstd
+          brew install mtools dtc openssl@3 zstd || echo "::warning::brew install returned non-zero (usually a pre-existing python symlink conflict); verifying tools below"
+          for BREW_FORMULA in mtools dtc zstd; do
+            if ! brew list --formula "$BREW_FORMULA" >/dev/null 2>&1; then
+              echo "::error::$BREW_FORMULA is not installed"
+              exit 1
+            fi
+          done
           if ! command -v unifdef >/dev/null; then
             brew install unifdef
             echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
@@ -106,6 +112,46 @@ jobs:
           test -x "$LLVM_DIR/bin/llvm-objcopy"
           "$LLVM_DIR/bin/llvm-objdump" --version | head -n 3
           echo "LLVM_BIN=$LLVM_DIR/bin" >> "$GITHUB_ENV"
+          # Select an objcopy that actually supports Mach-O section removal + symbol globalization.
+          # LLVM 19.1.7 llvm-objcopy rejects these flags on Mach-O ("option is not supported for MachO"),
+          # which broke archive-08 build-tb375fc-storage.py; probe every candidate with a real Mach-O object.
+          PROBE_DIR="$RUNNER_TEMP/objcopy-probe"
+          rm -rf "$PROBE_DIR"
+          mkdir -p "$PROBE_DIR"
+          printf 'struct ProbInit { ProbInit(); };\nProbInit g_prob_init;\nProbInit::ProbInit() {}\nint prob_fn(void) { return 0; }\n' > "$PROBE_DIR/prob.cpp"
+          if xcrun clang++ -c "$PROBE_DIR/prob.cpp" -o "$PROBE_DIR/prob.o"; then
+            echo "Mach-O probe object built"
+          else
+            echo "::warning::could not build Mach-O probe object"
+          fi
+          OBJCOPY_OK=""
+          for OBJCOPY_CAND in "$LLVM_DIR/bin/llvm-objcopy" "$(xcrun -f llvm-objcopy 2>/dev/null || true)" "$(command -v llvm-objcopy 2>/dev/null || true)" "/usr/local/opt/llvm/bin/llvm-objcopy" "/opt/homebrew/opt/llvm/bin/llvm-objcopy" "$(xcrun -f objcopy 2>/dev/null || true)" "/usr/bin/objcopy"; do
+            [ -n "$OBJCOPY_CAND" ] || continue
+            [ -x "$OBJCOPY_CAND" ] || continue
+            echo "== objcopy candidate: $OBJCOPY_CAND"
+            "$OBJCOPY_CAND" --version 2>/dev/null | head -n 1 || true
+            if [ -f "$PROBE_DIR/prob.o" ]; then
+              if "$OBJCOPY_CAND" --remove-section=__DATA,__mod_init_func --globalize-symbol=__GLOBAL__sub_I_prob.cpp "$PROBE_DIR/prob.o" "$PROBE_DIR/prob.late.o" 2>"$PROBE_DIR/err_combined.txt"; then
+                echo "   combined Mach-O test: OK"
+                OBJCOPY_OK="$OBJCOPY_CAND"
+                break
+              fi
+              echo "   combined Mach-O test: FAILED -> $(tr '\n' ' ' < "$PROBE_DIR/err_combined.txt" | head -c 300)"
+              "$OBJCOPY_CAND" --remove-section=__DATA,__mod_init_func "$PROBE_DIR/prob.o" "$PROBE_DIR/prob.rm.o" 2>"$PROBE_DIR/err_rm.txt" && echo "   remove-section only: OK" || echo "   remove-section only: FAILED -> $(tr '\n' ' ' < "$PROBE_DIR/err_rm.txt" | head -c 200)"
+              "$OBJCOPY_CAND" --globalize-symbol=__GLOBAL__sub_I_prob.cpp "$PROBE_DIR/prob.o" "$PROBE_DIR/prob.gl.o" 2>"$PROBE_DIR/err_gl.txt" && echo "   globalize-symbol only: OK" || echo "   globalize-symbol only: FAILED -> $(tr '\n' ' ' < "$PROBE_DIR/err_gl.txt" | head -c 200)"
+            fi
+          done
+          if [ -n "$OBJCOPY_OK" ]; then
+            echo "objcopy selected for Mach-O munging: $OBJCOPY_OK"
+            if [ "$OBJCOPY_OK" != "$LLVM_DIR/bin/llvm-objcopy" ]; then
+              mv "$LLVM_DIR/bin/llvm-objcopy" "$LLVM_DIR/bin/llvm-objcopy-19" 2>/dev/null || true
+              ln -sf "$OBJCOPY_OK" "$LLVM_DIR/bin/llvm-objcopy"
+            fi
+            echo "LLVM_OBJCOPY=$LLVM_DIR/bin/llvm-objcopy" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no Mach-O capable objcopy found; keeping $LLVM_DIR/bin/llvm-objcopy"
+            echo "LLVM_OBJCOPY=$LLVM_DIR/bin/llvm-objcopy" >> "$GITHUB_ENV"
+          fi
           # Compat: pinned scripts may hardcode Homebrew LLVM prefixes; point them at LLVM19
           for LLVM_PREFIX in /opt/homebrew/opt /usr/local/opt; do
             if [ ! -e "$LLVM_PREFIX/llvm" ]; then
