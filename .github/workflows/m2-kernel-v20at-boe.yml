@@ -40,18 +40,27 @@ jobs:
     timeout-minutes: 360
     steps:
       - name: Check out device sources
-        uses: actions/checkout@v4
-        with:
-          path: device
-          persist-credentials: false
+        run: |
+          set -euo pipefail
+          rm -rf "$GITHUB_WORKSPACE/device"
+          for i in 1 2 3 4 5; do
+            if git clone --depth 1 --branch "${{ github.ref_name }}" "https://ghproxy.net/https://github.com/${{ github.repository }}.git" "$GITHUB_WORKSPACE/device"; then break; fi
+            echo "::warning::device clone attempt $i failed; retrying"; rm -rf "$GITHUB_WORKSPACE/device"; sleep 10
+          done
+          test -d "$GITHUB_WORKSPACE/device/.git"
+          git -C "$GITHUB_WORKSPACE/device" rev-parse HEAD
 
       - name: Check out pinned UniXNU
-        uses: actions/checkout@v4
-        with:
-          repository: UniXNU/UniXNU
-          ref: ${{ env.FRAMEWORK_REVISION }}
-          path: framework
-          persist-credentials: false
+        run: |
+          set -euo pipefail
+          rm -rf "$GITHUB_WORKSPACE/framework"
+          for i in 1 2 3 4 5; do
+            if git clone "https://ghproxy.net/https://github.com/UniXNU/UniXNU.git" "$GITHUB_WORKSPACE/framework"; then break; fi
+            echo "::warning::framework clone attempt $i failed; retrying"; rm -rf "$GITHUB_WORKSPACE/framework"; sleep 10
+          done
+          test -d "$GITHUB_WORKSPACE/framework/.git"
+          git -C "$GITHUB_WORKSPACE/framework" checkout --detach "$FRAMEWORK_REVISION"
+          git -C "$GITHUB_WORKSPACE/framework" rev-parse HEAD
 
       - uses: actions/setup-python@v5
         with:
