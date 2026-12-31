@@ -80,6 +80,18 @@ jobs:
           rm -f "$RUNNER_TEMP/$LLVM_TOP.tar.xz"
           "$LLVM_DIR/bin/llvm-objdump" --version | head -n 3
           echo "LLVM_OBJCOPY=$LLVM_DIR/bin/llvm-objcopy" >> "$GITHUB_ENV"
+          echo "LLVM_BIN=$LLVM_DIR/bin" >> "$GITHUB_ENV"
+          # Compat: some pinned scripts hardcode Homebrew / author LLVM prefixes; point them at LLVM19
+          for LLVM_PREFIX in /opt/homebrew/opt /usr/local/opt; do
+            if [ ! -e "$LLVM_PREFIX/llvm" ]; then
+              sudo mkdir -p "$LLVM_PREFIX"
+              sudo ln -s "$LLVM_DIR" "$LLVM_PREFIX/llvm"
+            fi
+          done
+          if [ ! -e /Users/imagination/tools/LLVM-19.1.7-macOS-X64 ]; then
+            sudo mkdir -p /Users/imagination/tools
+            sudo ln -s "$LLVM_DIR" /Users/imagination/tools/LLVM-19.1.7-macOS-X64
+          fi
           echo "SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)" >> "$GITHUB_ENV"
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain nightly --component rust-src
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
