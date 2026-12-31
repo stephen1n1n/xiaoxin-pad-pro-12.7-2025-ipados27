@@ -2,12 +2,20 @@ name: M2 v20at BOE iPadOS 27 Kernel
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Hosted runner label
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-26
+        default: macos-26-intel
 
 permissions:
   contents: read
 
 concurrency:
-  group: tb375fc-m2-kernel-v20at-boe-${{ github.ref }}
+  group: tb375fc-m2-kernel-v20at-boe-${{ github.ref }}-${{ inputs.runner }}
   cancel-in-progress: false
 
 env:
@@ -19,7 +27,7 @@ env:
   FRAMEWORK_REVISION: 5dc00d201496a1e7a72d1f5db23f041eb94ace1c
   OS_VOLUME_UUID: 2F8E6EED-68D5-4261-B8A3-12571BAA2DD4
   SYSTEMOS_VOLUME_UUID: F914C62A-AD00-47C6-8281-5746291C339A
-  DATA_VOLUME_UUID: 77CF13A5-8F25-462A-B2A3-B5A95F2B01C5
+  DATA_VOLUME_UUID: ADD1BB76-E984-4888-B666-D9094534EBB0
 
 defaults:
   run:
@@ -27,8 +35,8 @@ defaults:
 
 jobs:
   build:
-    runs-on: macos-26-intel
-    timeout-minutes: 90
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
     steps:
       - name: Check out device sources
         uses: actions/checkout@v4
