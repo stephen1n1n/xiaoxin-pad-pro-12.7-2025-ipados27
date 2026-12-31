@@ -51,16 +51,13 @@ jobs:
           git -C "$GITHUB_WORKSPACE/device" rev-parse HEAD
 
       - name: Check out pinned UniXNU
-        run: |
-          set -euo pipefail
-          rm -rf "$GITHUB_WORKSPACE/framework"
-          for i in 1 2 3 4 5; do
-            if git clone "https://ghproxy.net/https://github.com/UniXNU/UniXNU.git" "$GITHUB_WORKSPACE/framework"; then break; fi
-            echo "::warning::framework clone attempt $i failed; retrying"; rm -rf "$GITHUB_WORKSPACE/framework"; sleep 10
-          done
-          test -d "$GITHUB_WORKSPACE/framework/.git"
-          git -C "$GITHUB_WORKSPACE/framework" checkout --detach "$FRAMEWORK_REVISION"
-          git -C "$GITHUB_WORKSPACE/framework" rev-parse HEAD
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ env.FRAMEWORK_REVISION }}
+          path: framework
+          persist-credentials: false
+          fetch-depth: 1
 
       - uses: actions/setup-python@v5
         with:
