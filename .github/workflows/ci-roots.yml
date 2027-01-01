@@ -1,0 +1,92 @@
+name: M2 VerifiedRoot roots (operator owner key)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UNIXNU_DEVICE: ${{ github.workspace }}/device
+  DEFCONFIG: bootstrap_defconfig
+
+jobs:
+  roots:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 5dc00d201496a1e7a72d1f5db23f041eb94ace1c
+          path: framework
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Submodules (VerifiedRoot, DarwinBoot)
+        run: git -C framework submodule update --init --depth 1 drivers/DarwinBoot kits/VerifiedRoot
+      - name: Arrange workspace and operator owner keys
+        run: |
+          ln -s "$GITHUB_WORKSPACE/framework" device/nativemali/UniXNU
+          S=device/nativemali/drivers/ipados27-nativemali/m2d-scripts
+          mkdir -p "$S/keys"
+          printf '%s\n' "${{ secrets.OWNER_KEY }}" > "$S/keys/owner.key"
+          printf '%s\n' "${{ secrets.OWNER_PUB }}" > "$S/keys/owner.pub"
+          chmod 600 "$S/keys/owner.key"
+          mkdir -p device/nativemali/local-artifacts/macos27-firstboot/postmmu-diag/m5-gui/desktop-root/sheng-reference
+      - name: Prepare pinned UniXNU config
+        working-directory: framework
+        run: |
+          git apply ../device/patches/framework/prepare-xnu-source.patch
+          ./unixnu defconfig "$DEFCONFIG"
+      - name: Fetch OS and SystemOS root images (Apple IPSW)
+        working-directory: device/nativemali/drivers/ipados27-nativemali/m2d-scripts
+        run: python3 fetch_24a446_roots.py --workers 8
+      - name: Sign root policies with our owner key
+        working-directory: device/nativemali/drivers/ipados27-nativemali/m2d-scripts
+        run: python3 make_roots_ci.py
+      - name: Remove big root images to free disk
+        run: rm -f device/nativemali/drivers/ipados27-nativemali/m2d-scripts/ipsw-24A446/*.dmg
+      - name: Fetch IPSW trust caches and build base trust cache
+        working-directory: framework
+        run: |
+          ./unixnu ipsw fetch StaticTrustCache "Cryptex1,SystemTrustCache" "Cryptex1,AppTrustCache"
+          ls -l out/ipsw/24A446/
+          python3 scripts/bundle-ipsw-trust.py ../device/base-24A446.trustcache out/ipsw/24A446/*
+      - name: Package and seal roots for operator
+        run: |
+          S="$GITHUB_WORKSPACE/device/nativemali/drivers/ipados27-nativemali/m2d-scripts"
+          mkdir -p "$RUNNER_TEMP/roots/policies" "$RUNNER_TEMP/sealed"
+          cp -R "$S/policies/OS" "$S/policies/SystemOS" "$RUNNER_TEMP/roots/policies/"
+          cp "$S/ipados27-root-policies.bin" "$RUNNER_TEMP/roots/"
+          cp "$GITHUB_WORKSPACE/device/base-24A446.trustcache" "$RUNNER_TEMP/roots/"
+          tar -czf "$RUNNER_TEMP/roots.tar.gz" -C "$RUNNER_TEMP/roots" .
+          openssl cms -encrypt -binary -aes-256-gcm -in "$RUNNER_TEMP/roots.tar.gz" \
+            -out "$RUNNER_TEMP/sealed/roots.tar.gz.cms" -outform DER \
+            -recip "$GITHUB_WORKSPACE/device/ci/recipient.pem" \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          sealed = Path(os.environ['RUNNER_TEMP']) / 'sealed'
+          c = (sealed / 'roots.tar.gz.cms').read_bytes()
+          (sealed / 'manifest.json').write_text(json.dumps(dict(
+              GITHUB_REPOSITORY=os.environ['GITHUB_REPOSITORY'],
+              GITHUB_SHA=os.environ['GITHUB_SHA'],
+              GITHUB_RUN_ID=os.environ['GITHUB_RUN_ID'],
+              GITHUB_RUN_ATTEMPT=os.environ['GITHUB_RUN_ATTEMPT'],
+              ciphertext_sha256=hashlib.sha256(c).hexdigest(),
+          ), indent=2) + '\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roots-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/sealed/roots.tar.gz.cms
+            ${{ runner.temp }}/sealed/manifest.json
+          retention-days: 7

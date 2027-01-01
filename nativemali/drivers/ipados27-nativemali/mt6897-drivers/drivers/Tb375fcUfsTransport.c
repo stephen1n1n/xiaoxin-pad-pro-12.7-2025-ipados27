@@ -50,8 +50,8 @@ static uint8_t  write_win_lun = 0xffu;
  *   - macOS 27.3 Boot 162 Data [33,128,000 .. 49,906,175]: PHYSICALLY UNWRITABLE
  *   - macOS 27.3 RO roots [49,914,112 .. 54,211,840]: PHYSICALLY UNWRITABLE
  *   - iPadOS 27 RO roots [54,220,000 .. 62,410,743]: PHYSICALLY UNWRITABLE (read-only in kernel) */
-#define TB375FC_IPADOS_DATA_FLOOR_LBA      14393088u
-#define TB375FC_IPADOS_DATA_CEIL_EXCL_LBA  31171088u
+#define TB375FC_IPADOS_DATA_FLOOR_LBA      9101568u
+#define TB375FC_IPADOS_DATA_CEIL_EXCL_LBA  25879568u
 
 static int range_in_safe_zone(uint32_t first, uint32_t count)
 {

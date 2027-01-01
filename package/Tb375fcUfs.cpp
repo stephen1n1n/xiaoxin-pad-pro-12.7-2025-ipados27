@@ -198,7 +198,7 @@ bool Tb375fcUfs::start(IOService *provider)
     // super unallocated tail, mrdump, tb_ipados (sdc83, split from userdata 2026-11-09)
     if (!((first >= 1492992u && end <= 2803712u) ||
           (first >= 31170552u && end <= 31236088u) ||
-          (first >= 14393088u && end <= 31170552u))) {
+          (first >= 26000096u && end <= 31170552u))) {
         IOLog("Tb375fcUfs: window refused lba=%u blocks=%u\n", first, blocks);
         return false;
     }

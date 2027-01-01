@@ -26,8 +26,8 @@ extern volatile uint64_t native_data_persist_syncs;
 }
 
 namespace {
-constexpr uint32_t kPersistFirstLba      = 14393088u; /* Plan A: reuse tb_ipados 64 GiB Data window start */
-constexpr uint32_t kPersistCeilExcl      = 31171088u; /* Plan A: 16,778,000 blocks (tb_ipados + 536 blks tbscratch) */
+constexpr uint32_t kPersistFirstLba      = 9101568u; /* Plan A: reuse tb_ipados 64 GiB Data window start */
+constexpr uint32_t kPersistCeilExcl      = 25879568u; /* Plan A: 16,778,000 blocks (tb_ipados + 536 blks tbscratch) */
 constexpr uint32_t kPersistMaxBlocks     = kPersistCeilExcl - kPersistFirstLba; /* 16,778,000 blocks = 64.0030 GiB */
 constexpr uint32_t kUserdataFirstLba     = 2803712u;
 constexpr uint32_t kUserdataLastLba      = 14393087u; /* HA2CXN73 ColorOS userdata (strictly below tb_ipados floor 14,393,088) */
@@ -176,7 +176,7 @@ int native_ufs_store_open(uint64_t window_blocks, uint64_t *first_lba_out, const
     const uint32_t chosen_first = kPersistFirstLba;
     const uint64_t end_lba_excl = (uint64_t)chosen_first + window_blocks;
     if (end_lba_excl > kPersistCeilExcl) {
-        if (why_out) *why_out = "window exceeds iPadOS 27 Plan A ceiling 31171088";
+        if (why_out) *why_out = "window exceeds iPadOS 27 Plan A ceiling 25879568";
         return 0;
     }
 

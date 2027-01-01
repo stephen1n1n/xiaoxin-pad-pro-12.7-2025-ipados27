@@ -95,8 +95,8 @@ static int range_in_safe_zone(uint32_t first, uint32_t count)
  *   - macOS 27.3 Boot 162 Data [33,128,000 .. 49,906,175]: PHYSICALLY UNWRITABLE
  *   - macOS 27.3 RO roots [49,914,112 .. 54,211,840]: PHYSICALLY UNWRITABLE
  *   - iPadOS 27 RO roots [54,220,000 .. 62,410,743]: PHYSICALLY UNWRITABLE (read-only in kernel) */
-#define TB375FC_IPADOS_DATA_FLOOR_LBA      14393088u
-#define TB375FC_IPADOS_DATA_CEIL_EXCL_LBA  31171088u
+#define TB375FC_IPADOS_DATA_FLOOR_LBA      9101568u
+#define TB375FC_IPADOS_DATA_CEIL_EXCL_LBA  25879568u
 
 static int range_in_safe_zone(uint32_t first, uint32_t count)
 {
@@ -123,7 +123,7 @@ def generate_layout_headers():
     lba = layout["ipados_manifest_absolute_lba"]
     userdata = layout["userdata_first_lba"]
     end = layout["userdata_last_lba"] + 1
-    assert lba >= 54220000 and lba == userdata + layout["ipados_manifest_userdata_offset"] // BYTES
+    assert lba >= 26000096 and lba == userdata + layout["ipados_manifest_userdata_offset"] // BYTES
     assert lba + layout["ipados_layout_bytes"] // BYTES <= end
 
     specs = []
@@ -309,13 +309,13 @@ def generate_ramblock_cpp() -> Path:
     src = replace_once(
         src,
         'if (allZero || (first == 33128000ULL && pages == 16777216ULL && memcmp(stage, "SHNGDATA", 8) != 0)) {',
-        'if (allZero || (first == 14393088ULL && pages == 16777216ULL && memcmp(stage, "SHNGDATA", 8) != 0)) {',
-        "NativeRamBlock iPadOS27 Plan A LBA 14393088 fresh init",
+        'if (allZero || (first == 9101568ULL && pages == 16777216ULL && memcmp(stage, "SHNGDATA", 8) != 0)) {',
+        "NativeRamBlock iPadOS27 Plan A LBA 9101568 fresh init",
     )
     src = replace_once(
         src,
         "if (oldPages > 0 && oldPages < pages) {",
-        "if ((oldPages > 0 && oldPages < pages) || (first == 14393088ULL && pages == 16777216ULL && oldPages == 33554432ULL)) {",
+        "if ((oldPages > 0 && oldPages < pages) || (first == 9101568ULL && pages == 16777216ULL && oldPages == 33554432ULL)) {",
         "NativeRamBlock iPadOS27 migrate obsolete 128G Boot161 SHNGDATA header",
     )
     dst = OUT / "NativeRamBlock.cpp"
@@ -516,11 +516,11 @@ def main():
         "ufs_slot16_repaired": ufs_s16,
         "ramblock_slot16_repaired": nrb_s16,
         "pac_mismatches": 0,
-        "write_safe_zone_lba": [14393088, 31171088],
+        "write_safe_zone_lba": [9101568, 25879568],
         "bti_bindings": {k: hex(v) for k, v in sorted(func_bindings.items())},
     }
     (OUT / "storage-audit.json").write_text(json.dumps(audit, indent=2) + "\n")
-    print(f"PASS: built {target.name} ({target.stat().st_size:,} B, 0 PAC mismatches, write zone hard-locked [14393088..31171088))", flush=True)
+    print(f"PASS: built {target.name} ({target.stat().st_size:,} B, 0 PAC mismatches, write zone hard-locked [9101568..25879568))", flush=True)
 
 
 if __name__ == "__main__":

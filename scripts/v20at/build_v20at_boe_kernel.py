@@ -38,7 +38,7 @@ AGX_VT_VA = 0xFFFFFE000832F2E8
 IOHID_SLOTS = 207
 IOSERVICE_SLOTS = 168
 HID_PURE_SLOT = 181
-EXPECTED_OWNER_KEY_SHA256 = "4274fbb2fe025b27007c6e5f82d94db66adb6a84ee496d22d915270b3400f95d"
+EXPECTED_OWNER_KEY_SHA256 = "a1e25f857df77d9ab88a302984a8542ac291e6c11521165f9628e9b4a05bf16a"
 
 THREAD_TID_ORIG_VA = "0xfffffe000ad94128"
 THREAD_SET_ALLOC_NAME_ORIG_VA = "0xfffffe000ad94e9c"
@@ -969,8 +969,8 @@ static uint64_t directDiskIO(const Seed &seed, persist::Overlay &ov, Store &stor
     for bad in ("33128000u", "49906176u", "54220000u", "62410744u"):
         if bad in ut_c:
             raise RuntimeError(f"Forbidden non-Plan-A LBA {bad} in Tb375fcUfsTransport.c")
-    if "14393088u" not in ut_c or "31171088u" not in ut_c:
-        raise RuntimeError("Plan A LBA window [14393088u..31171088u) missing from Tb375fcUfsTransport.c")
+    if "9101568u" not in ut_c or "25879568u" not in ut_c:
+        raise RuntimeError("128G LBA window [9101568u..25879568u) missing from Tb375fcUfsTransport.c")
 
     ut_c = replace_exact(
         ut_c,
@@ -1272,7 +1272,7 @@ static uint64_t directDiskIO(const Seed &seed, persist::Overlay &ov, Store &stor
     arc = sdir / "libTb375fcIpadosStorage.boe.a"
     s4.make_archive(arc, objs)
     assert_zero_mod_init(objdump_bin, arc)
-    print(f"[4/12] Built {arc.name} ({arc.stat().st_size:,} B, owner key verified, Plan A [14393088..31171088))", flush=True)
+    print(f"[4/12] Built {arc.name} ({arc.stat().st_size:,} B, owner key verified, 128G [9101568..25879568))", flush=True)
     return arc
 
 
